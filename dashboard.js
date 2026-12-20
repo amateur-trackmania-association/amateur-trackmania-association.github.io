@@ -42,6 +42,7 @@ const esc=v=>String(v??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';')
 const stamp=n=>new Date(n).toLocaleString('en-US',{month:'short',day:'numeric',year:'numeric',hour:'numeric',minute:'2-digit'})
 const label=t=>leagues[t]||clubs.find(c=>c.side+':'+c.id===t)?.name||t.split(':').pop()
 const mark=t=>Object.hasOwn(marks,t)?'<svg aria-hidden="true" viewBox="0 0 40 40" class="nw-mark">'+marks[t]+'</svg>':''
+globalThis.ataTeamMark=mark
 const chip=t=>'<span class="nw-chip">'+mark(t)+esc(label(t))+'</span>'
 const btn=(action,name,id='',cls='compact')=>'<button type="button" class="'+cls+'" data-nw="'+action+'" data-id="'+esc(id)+'">'+esc(name)+'</button>'
 const options=(items,value)=>Object.entries(items).map(([k,n])=>'<option value="'+esc(k)+'" '+(k===value?'selected':'')+'>'+esc(n)+'</option>').join('')
@@ -155,8 +156,8 @@ globalThis.renderNews=async function(host,mode){
  }
  function list(){
   current=null
-  const heading=feed?'Following':review?'News for review':'Newsroom'
-  const description=feed?'News from the teams you follow and league announcements.':review?'Read each article before publishing it to the selected audience.':publisher?'Publish updates directly or save them as drafts.':'Save a draft and submit your article for approval.'
+  const heading=feed?'Latest news':review?'News for review':'Newsroom'
+  const description=feed?(site==='national'?'Championship news, team updates and ATA announcements.':'Team news and league announcements.'):review?'Read each article before publishing it to the selected audience.':publisher?'Publish updates directly or save them as drafts.':'Save a draft and submit your article for approval.'
   root.innerHTML='<div class="between"><div><h2>'+heading+'</h2><p>'+description+'</p></div><div class="row">'+
   (!feed&&!review?'<label><select aria-label="Article status" data-filter>'+options({'':'All articles',...statuses},filter)+'</select></label>':'')+
   btn('refresh','Refresh')+(!feed&&!review?btn('create','Create post','','primary'):'')+'</div></div><p role="alert"></p>'+
@@ -167,7 +168,7 @@ globalThis.renderNews=async function(host,mode){
    '<div class="nw-credit">'+esc(p.byline)+' · '+stamp(feed?p.published:p.updated)+'</div><div class="nw-tags">'+
    p.audience.slice(0,6).map(chip).join('')+(p.audience.length>6?'<span>+'+(p.audience.length-6)+'</span>':'')+'</div></div>'+
    btn('read',feed?'Read article':review?'Review':'Open',p.id)+'</article>'
-  ).join('')+'</div>':'<div class="card"><h3>'+(feed?'No updates yet':review?'No stories awaiting review':'No articles here yet')+'</h3><p>'+(feed?'New posts for your teams will appear here.':review?'Submitted news will appear here.':'Choose another status or create a post.')+'</p></div>')+
+  ).join('')+'</div>':'<div class="card"><h3>'+(feed?'No updates yet':review?'No stories awaiting review':'No articles here yet')+'</h3><p>'+(feed?'New stories and announcements will appear here.':review?'Submitted news will appear here.':'Choose another status or create a post.')+'</p></div>')+
   (more?'<div>'+btn('more','Load more')+'</div>':'')+staffPermissions()
   void showImages()
  }
@@ -485,19 +486,39 @@ const mapRow=(g,i,map)=>`<div class="op-map">
   ${[0,1].map(j=>`<input type="number" aria-label="${e(g.names[j])} map ${i+1}" inputmode="numeric" min="0" max="10" placeholder="–" value="${e(map?.scores[j]??'')}">`).join('')}
   <button type="button" data-cmd="delete" aria-label="Remove map ${i+1}" title="Remove map ${i+1}"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7m4-7v7"/></svg></button>
 </div>`
+// The proposal, owner draft or published result always takes precedence.
+function coachPair(s,g,i) {
+  const lineup=g.lineups?.[i],ids=lineup?.starters
+  if(lineup?.stale||!Array.isArray(ids)||ids.length!==2||ids[0]===ids[1])return []
+  const roster=team(s,g.teams[i])?.drivers
+  return ids.every(id=>roster?.some(d=>d.id===id))?ids:[]
+}
+function coachNote(s,g,i) {
+  if(!g.lineups)return ''
+  const lineup=g.lineups[i],ids=coachPair(s,g,i)
+  if(!lineup)return '<small class="op-unfiled">No coach lineup submitted</small>'
+  if(!ids.length)return '<small class="op-outdated">Roster changed. Check the starters before submitting.</small>'
+  const label=['Coach lineup',lineup.by,asDate(lineup.updated)].filter(Boolean).join(' · ')
+  return `<div class="op-coach-lineup">
+    <small>${e(label)}</small>
+    <div class="between"><b>${ids.map(id=>e(nameOf(s,id))).join(' + ')}</b>
+      <button type="button" class="compact" data-cmd="lineup" data-key="${i}" aria-label="Use lineup for ${e(team(s,g.teams[i]).name)}">Use lineup</button>
+    </div></div>`
+}
 function scoreFields(s,game,v) {
-  const current=v||game.draft||game.result||{drivers:[[],[]],maps:[]}
+  const current=v||game.draft||game.result||{drivers:game.teams.map((_,i)=>coachPair(s,game,i)),maps:[]}
   const target=(game.bestOf+1)/2
   const g={...game,names:game.teams.map(id=>team(s,id).name),maps:[...new Set([...(game.maps||s.maps),...current.maps.map(m=>m.name).filter(Boolean)])]}
   const lineups=g.teams.map((id,i)=>{
     const t=team(s,id),seats=new Set([...t.drivers.map(d=>d.id),...(g.result?.drivers[i]||[]),...current.drivers[i]])
-    return `<fieldset><legend>${e(t.name)}</legend>${[...seats].map(key=>
+    return `<fieldset><legend>${e(t.name)}</legend>${coachNote(s,g,i)}${[...seats].map(key=>
       `<label class="op-check"><input type="checkbox" name="pair${i}" value="${e(key)}" ${current.drivers[i].includes(key)?'checked':''}>${e(nameOf(s,key))}${key===t.captain?'<span class="badge">C</span>':''}</label>`).join('')}</fieldset>`
   }).join('')
   return {g,html:`<div class="between"><div><h3>${e(gameTitle(s,g))}</h3><p>${e(matchDate(g.date))} · Best of ${g.bestOf} · Two starters per team</p></div>
     <span class="badge">${g.draft?'Draft':g.result?'Published':'Scheduled'}</span></div>
     ${g.draft&&g.result?warn('The draft is private. The published score stays visible until you publish a change.'):''}
     <div class="op-pairs">${lineups}</div>
+    ${g.lineups?.some(Boolean)?'<small>Check who raced. To swap starters, uncheck one driver and select another. Changes here only affect the match result.</small>':''}
     <div><h3>Map scores</h3><p>First to 10 per map. First to ${target} map wins takes the match.</p></div>
     <div><div class="op-map op-head"><span>Map</span><span>${e(g.names[0])}</span><span>${e(g.names[1])}</span></div>
     <div data-maps>${Array.from({length:current.maps.length||target},(_,i)=>mapRow(g,i,current.maps[i])).join('')}</div>
@@ -516,6 +537,12 @@ function refreshScore(form,g) {
   const data=readScore(form,g)
   for(const [i,list] of data.drivers.entries()){
     for(const el of form.querySelectorAll(`[name="pair${i}"]`))el.disabled=list.length===2&&!el.checked
+    const restore=form.querySelector(`[data-cmd="lineup"][data-key="${i}"]`)
+    if(restore){
+      restore.disabled=list.length===2&&g.lineups[i].starters.every(id=>list.includes(id))
+      restore.textContent=restore.disabled?'Selected':'Use lineup'
+      restore.setAttribute('aria-label',(restore.disabled?'Coach lineup selected for ':'Use lineup for ')+g.names[i])
+    }
   }
   const target=(g.bestOf+1)/2,wins=[0,0],seen=new Set()
   let error=''
@@ -752,6 +779,19 @@ globalThis.renderOps=async function renderOps(host,mode) {
   }
   async function click(btn){
     const {cmd,key}=btn.dataset
+    if(cmd==='lineup'){
+      const i=Number(key),ids=coachPair(states[side],game,i)
+      if(ids.length!==2)return
+      const form=q('form')
+      for(const el of form.querySelectorAll(`[name="pair${i}"]`)){
+        el.disabled=false
+        el.checked=ids.includes(el.value)
+      }
+      dirty=true
+      refreshScore(form,game)
+      form.querySelector(`[name="pair${i}"]:checked`)?.focus({preventScroll:true})
+      return
+    }
     if(cmd==='delete'||cmd==='add')return alterMaps(btn,cmd)
     if(['return','reject','draft','discard','remove'].includes(cmd))return submitForm(cmd)
     if(!canLeave())return
@@ -860,7 +900,7 @@ async function api(path,data){
  return ataAccess.call(path,data)
 }
 async function office(side,action,data={}){
- if(preview)throw Error('Exit preview to make changes.')
+ if(preview&&!(action==='lineups'&&preview.role==='coach'&&preview.side===side&&preview.team===data.team))throw Error('Exit preview to make changes.')
  const res=await api('office',{side,action,data})
  if(side==='national')return res
  const response=await fetch(new URL('/ata-office',edits[side]),{
@@ -915,7 +955,7 @@ function startPage(){
  ]:[
  ['Following','Read updates from your favorite teams and find their latest results.'],
  ['Competitor','Compare your starts, map records and scoring margins by season.'],
- ['Coaches','Review current drivers, compare starting pairs and choose your captain.'],
+ ['Coaches','Review your drivers, choose a captain and set match lineups.'],
  ['Profile','Set a profile picture, edit your name and request a roster role.']
  ]
  app.innerHTML=`<section class="login"><div class="hero"><div class="eyebrow">${titles[site]}</div><h1>${hq?'ATA headquarters':names[site]+' account'}</h1><p>${text}</p>${button('login','Sign in with ChatGPT','button')}</div>
@@ -930,7 +970,7 @@ function picker(form,a={}){
  if(!form)return
  const r=form.elements.role.value,div=form.querySelector('[data-roster]')
  if(!['coach','driver'].includes(r)){div.innerHTML='';return}
- const teams=clubs.filter(t=>t[r==='driver'?'drivers':'coaches'].length)
+ const teams=clubs.filter(t=>(!['join','request'].includes(form.id)||inLeague(t))&&t[r==='driver'?'drivers':'coaches'].length)
  const team=teams.find(t=>t.side===a.side&&t.id===a.team)||teams.find(t=>t.side===site&&t.id==='skyscrapers')||teams.find(t=>t.side===site)||teams.find(t=>t.id==='skyscrapers')||teams[0]
  if(!team){div.innerHTML='<p>Roster unavailable. Refresh and try again.</p>';return}
  const players=team[r==='driver'?'drivers':'coaches']
@@ -949,11 +989,102 @@ function profile(){
  <section class="card form"><div><h2>Account access</h2><p>${e(accountTitle(me))}</p></div>
  ${me.role==='owner'?`<p>Manage roles, review requests and test each account view.</p><div><a class="button primary" href="${sites.ata}#super">Open Super admin</a></div>`:request?`<div class="item"><span class="badge">Pending approval</span><p>${e(accountTitle(request))}</p></div><div>${button('cancelRequest','Withdraw request')}</div>`:`<form class="form" id="request">${rolePicker({role:'driver'},false)}<p>Your existing access stays in place until the new role is approved.</p><div><button class="primary">Request access</button></div></form>`}</section></div>`
 }
+const regionalFeed=site==='west'||site==='east'
+const inLeague=c=>!regionalFeed||c.side===site
+const clubKey=c=>c.side+':'+c.id
+const clubURL=c=>sites[c.side]+'#/spring-2027/teams/'+encodeURIComponent(c.id)
+const clubLogo=c=>globalThis.ataTeamMark?.(clubKey(c))||''
+const pendingFollows=new Map()
+let followSave=null
+const follows=key=>preview?preview.favorites.includes(key):(pendingFollows.get(key)??me.favorites.includes(key))
+const followedClubs=()=>clubs.filter(c=>inLeague(c)&&follows(clubKey(c)))
+
+function teamShelf(manage=false){
+ const saved=followedClubs()
+ const prompt=manage?'Follow a team below to save it here.':'Choose teams to keep their rosters and results one click away.'
+ // In My teams, reserve a constant height even with no teams or a scrollbar.
+ // Toggle individual chips without replacing any of the directory buttons.
+ const items=manage?clubs.filter(inLeague):saved
+ const chips=items.map(c=>{
+   const key=clubKey(c)
+   const remove=manage?`<button type="button" data-action="favorite" data-key="${e(key)}" aria-label="Unfollow ${e(c.name)}" title="Unfollow ${e(c.name)}">×</button>`:''
+   return `<div class="team-chip" data-club="${e(key)}" ${follows(key)?'':'hidden'}><a href="${clubURL(c)}">${clubLogo(c)}${e(c.name)}</a>${remove}</div>`
+ }).join('')
+ return `<section class="card team-shelf"><div class="between"><h2>Following <span class="follow-count" aria-live="polite">${saved.length}</span></h2>
+ ${manage?'':button('go',saved.length?'Manage teams':'Choose teams','compact','teams')}</div>
+ <div class="team-strip"><p ${saved.length?'hidden':''}>${prompt}</p>${chips}</div></section>`
+}
 function viewer(){
- const fav=preview?.favorites||me.favorites
- const saved=clubs.filter(c=>fav.includes(c.side+':'+c.id))
- const row=c=>`<div class="between item"><div><a href="${sites[c.side]}#/spring-2027/teams/${encodeURIComponent(c.id)}">${e(c.name)}</a><small>${names[c.side]} · ${c.drivers.length} drivers</small></div>${button('favorite',saved.includes(c)?'Unfollow':'Follow',saved.includes(c)?'compact':'compact primary',c.side+':'+c.id)}</div>`
- return `<section class="card"><h2>Following</h2>${saved.length?`<div class="list">${saved.map(row).join('')}</div>`:empty('Follow a team below to keep its roster and results here.')}</section><div class="cols">${['west','east'].map(s=>`<section class="card"><h2>${s==='west'?'Pacific':'Eastern'} teams</h2><div class="list">${clubs.filter(c=>c.side===s).map(row).join('')}</div></section>`).join('')}</div>`
+ const row=c=>{
+   const key=clubKey(c),saved=follows(key)
+   const label=saved?'Unfollow':'Follow'
+   return `<div class="team-option"><a href="${clubURL(c)}">${clubLogo(c)}<span>${e(c.name)}<small>${names[c.side]} · ${c.drivers.length} drivers</small></span></a>
+    <button type="button" class="compact${saved?'':' primary'}" data-action="favorite" data-key="${e(key)}" data-name="${e(c.name)}" aria-label="${label} ${e(c.name)}" aria-busy="${pendingFollows.has(key)}">${label}</button></div>`
+ }
+ const leagues=regionalFeed?[site]:['west','east']
+ const sections=leagues.map(s=>{
+   const pool=clubs.filter(c=>c.side===s)
+   return `<section class="card"><h2>${s==='west'?'Pacific':'Eastern'} teams</h2>
+   ${pool.length?`<div class="team-grid ${regionalFeed?'regional-grid':''}">${pool.map(row).join('')}</div>`:empty('Teams are unavailable. Refresh to try again.')}</section>`
+ }).join('')
+ return teamShelf(true)+(regionalFeed?sections:`<div class="cols">${sections}</div>`)
+}
+function paintFollows(){
+ if(!['teams','viewer'].includes(page))return
+ const shelf=q('.team-shelf')
+ if(!shelf)return
+ if(page==='viewer'){shelf.outerHTML=teamShelf();return}
+ const total=followedClubs().length
+ shelf.querySelector('.follow-count').textContent=total
+ shelf.querySelector('.team-strip p').hidden=!!total
+ for(const chip of shelf.querySelectorAll('[data-club]'))chip.hidden=!follows(chip.dataset.club)
+ for(const b of document.querySelectorAll('.team-option button')){
+   const key=b.dataset.key,on=follows(key),label=on?'Unfollow':'Follow'
+   if(b.textContent!==label)b.textContent=label
+   b.classList.toggle('primary',!on)
+   b.setAttribute('aria-label',label+' '+b.dataset.name)
+   b.setAttribute('aria-busy',String(pendingFollows.has(key)))
+ }
+}
+async function saveFollows(){
+ // Serialize account revisions while allowing immediate clicks on other teams.
+ // If a click changes direction during a save, persist the latest intent next.
+ while(pendingFollows.size){
+   const [key,following]=pendingFollows.entries().next().value
+   const [side,team]=key.split(':')
+   try{
+     if(me.favorites.includes(key)!==following){
+       const result=await api('favorite',{site,side,team,following,revision:me.revision})
+       me=result.member
+     }
+     if(pendingFollows.get(key)===following)pendingFollows.delete(key)
+   }catch(err){
+     pendingFollows.delete(key)
+     // A response can be lost after a successful save, or another site may
+     // have advanced the shared profile revision. Reconcile before continuing.
+     try{
+       const {member}=await api('me')
+       if(member&&member.id===me.id)me=member
+     }catch{}
+     if(me.favorites.includes(key)!==following)notice('Could not update '+(lookup(side,team)?.name||'team')+'. '+err.message)
+   }
+   paintFollows()
+ }
+}
+function toggleFollow(btn){
+ const key=btn.dataset.key
+ if(page!=='teams'||!clubs.some(c=>inLeague(c)&&clubKey(c)===key))return
+ const on=!follows(key)
+ if(preview){
+   preview.favorites=on?[...preview.favorites,key]:preview.favorites.filter(k=>k!==key)
+ }else pendingFollows.set(key,on)
+ if(!on&&btn.closest('.team-chip')&&btn===document.activeElement){
+   const next=btn.closest('.team-chip').nextElementSibling
+   const target=(next&&!next.hidden?next:btn.closest('.team-chip').parentElement.querySelector('.team-chip:not([hidden]):not(:focus-within)'))
+   ;(target?.querySelector('button')||q('.tabs [aria-current]'))?.focus({preventScroll:true})
+ }
+ paintFollows()
+ if(!preview&&!followSave)followSave=saveFollows().finally(()=>{followSave=null})
 }
 function adminPage(){
  return `<section class="card form"><div><h2>Preview a role</h2><p>Test a dashboard with published results. Changes to followed teams stay in this preview.</p></div>
@@ -1005,7 +1136,7 @@ function shell(){
    img.src=src;tag.replaceWith(img)
  }).catch(()=>{})
  q('.tabs [aria-current]')?.scrollIntoView({block:'nearest',inline:'nearest'})
- document.title=entries.find(([k])=>k===page)[1]+' · '+names[site]
+ document.title=entries.find(([k])=>k===page)[1]+' · '+({west:'PTL',east:'ETL'}[site]||names[site])
 }
 const rate=(a,b)=>a+b?Math.round(100*a/(a+b))+'%':'—'
 const count=(a,b)=>`${a}–${b}`
@@ -1056,12 +1187,147 @@ function rosterPanel(s){
  ${selector?`<div class="form" style="margin-top:30px">${selector}</div>`:''}
  </section>`
 }
-function statsCards(s,role){
+// A lineup belongs to the current league schedule, independent of the
+// historical statistics filter. Load it only when a coach opens the panel.
+function setupLineups(panel,who,ticket){
+ const content=panel.querySelector('.lu-content'), team=who.team
+ const zone=who.side==='west'?'America/Los_Angeles':'America/New_York'
+ const stamp=(ms,full=false)=>new Date(ms).toLocaleString('en-US',{
+   timeZone:zone,month:'short',day:'numeric',...(full?{hour:'numeric',minute:'2-digit',timeZoneName:'short'}:{weekday:'short'})
+ })
+ const locked=m=>m.played||m.locked||Date.now()>=m.lockAt
+ const status=m=>m.played?'Played':locked(m)?'Locked':m.stale?'Needs update':m.starters.length===2?'Saved':'Open'
+ const label=m=>[m.label,stamp(m.lockAt),'vs '+m.opponent,status(m)].filter(Boolean).join(' · ')
+ const find=s=>content.querySelector(s)
+ const valid=()=>ticket===generation
+ let loaded=false,saving=false,lockTimer
+
+ async function load(id){
+   if(!valid()||saving)return
+   clearTimeout(lockTimer)
+   content.innerHTML='<p role="status">Loading matches…</p>'
+   try{
+     const data=await office(who.side,'lineups',{team})
+     if(valid())draw(data,id)
+   }catch(err){
+     if(!valid())return
+     content.innerHTML='<p role="alert">'+e(err.message)+'</p><button type="button" class="compact">Retry</button>'
+     find('button').onclick=()=>load(id)
+   }
+ }
+ panel.ontoggle=()=>{
+   if(panel.open&&!loaded){loaded=true;load()}
+ }
+
+ function draw(data,id){
+   clearTimeout(lockTimer)
+   const {fixtures,drivers}=data
+   const m=fixtures.find(f=>f.id===id)||fixtures.find(f=>!locked(f))||fixtures.at(-1)
+   if(!m){
+     content.innerHTML='<p>No matches are scheduled for this team.</p>'
+     return
+   }
+   const closed=locked(m), readOnly=closed||!!preview
+   const blocked=drivers.length<2
+   const byId=new Map(drivers.map(d=>[d.id,d.handle]))
+   const saved=m.starters.map(key=>byId.get(key)).filter(Boolean)
+   const records=m.history||[]
+   const previous=records.length?`<details class="lu-history"><summary>Submission history (${records.length})</summary>
+     <div class="list">${records.map(r=>`<div class="item between"><strong>${e(r.starters.join(' + '))}</strong><small>${e(r.by)} · ${e(stamp(r.updated,true))}</small></div>`).join('')}</div>
+   </details>`:''
+   const choices=drivers.map(d=>`<label class="lu-driver">
+     <input type="checkbox" value="${e(d.id)}" ${m.starters.includes(d.id)?'checked':''}>
+     <span>${e(d.handle)}</span>
+   </label>`).join('')
+   content.innerHTML=`
+    <div class="lu-picker">
+      ${select('lineup-fixture',e(data.season)+' match',fixtures.map(f=>option(f.id,label(f),m.id)).join(''))}
+      <small>${closed?'Locked':'Locks'} ${e(stamp(m.lockAt,true))}</small>
+    </div>
+    ${m.stale?`<p class="bad">${closed?'The roster changed after submission. See the submitted pair below.':'The roster changed. Choose a new starting pair.'}</p>`:''}
+    ${readOnly?`<p>${saved.length===2?'Starting pair · '+e(saved.join(' + ')):m.stale?'No current pair.':'No lineup submitted.'}</p>
+      ${preview?'<p>Lineups are read-only in preview.</p>':''}`:
+      blocked?'<p>At least two active drivers are needed to set a lineup.</p>':`
+      <fieldset class="lu-field"><legend>Choose two starters</legend>
+       <div class="lu-grid">${choices}</div>
+      </fieldset>
+      <div class="between lu-actions">
+       <p role="status"></p>
+       <button type="button" class="primary" data-lu-save disabled>Save lineup</button>
+      </div>
+      <p role="alert"></p>
+      <button type="button" class="compact" data-lu-reload hidden>Reload lineup</button>`}
+    ${previous}`
+   const picker=find('select')
+   let dirty=false
+   picker.onchange=()=>{
+     if(saving||dirty&&!confirm('Discard your unsaved lineup changes?')){picker.value=m.id;return}
+     draw(data,Number(picker.value))
+     find('select')?.focus({preventScroll:true})
+   }
+   if(closed)return
+   const checkDeadline=()=>{
+     if(!valid())return
+     if(locked(m)){if(!saving)draw(data,m.id);return}
+     lockTimer=setTimeout(checkDeadline,Math.min(m.lockAt-Date.now()+50,60000))
+   }
+   checkDeadline()
+   if(readOnly||blocked)return
+   const save=find('[data-lu-save]'),reload=find('[data-lu-reload]'),field=find('fieldset')
+   const inputs=Array.from(field.querySelectorAll('input'))
+   const starters=()=>inputs.filter(el=>el.checked).map(el=>el.value)
+   function updatePair(){
+     const selected=starters()
+     dirty=selected.length!==m.starters.length||selected.some(key=>!m.starters.includes(key))
+     for(const input of inputs)input.disabled=selected.length>=2&&!input.checked
+     save.disabled=saving||!dirty||selected.length!==2||locked(m)
+     const reserves=drivers.filter(d=>!selected.includes(d.id)).map(d=>d.handle)
+     find('[role=status]').textContent=selected.length<2?
+       selected.length+' of 2 selected. The other drivers will be reserves.':
+       (reserves.length?'Reserves · '+reserves.join(', ')+'. ':'')+'Uncheck a starter to swap drivers.'
+   }
+   field.onchange=updatePair
+   updatePair()
+   reload.onclick=()=>load(m.id)
+   save.onclick=async()=>{
+     if(saving||save.disabled||preview||!valid()||me.role!=='coach')return
+     if(locked(m)){draw(data,m.id);return}
+     const pair=starters()
+     if(pair.length!==2)return
+     saving=true
+     picker.disabled=field.disabled=save.disabled=reload.disabled=true
+     save.textContent='Saving…'
+     find('[role=alert]').textContent=''
+     try{
+       const result=await office(who.side,'lineup',{team,fixture:m.id,opponentId:m.opponentId,version:m.version,starters:pair})
+       if(!valid())return
+       saving=false
+       draw(result,m.id)
+       notice('Lineup saved for the match against '+m.opponent+'.')
+     }catch(err){
+       if(!valid())return
+       saving=false
+       picker.disabled=field.disabled=reload.disabled=false
+       save.textContent='Save lineup'
+       find('[role=alert]').textContent=err.message
+       reload.hidden=false
+       updatePair()
+     }
+   }
+ }
+}
+
+function statsCards(s,role,withLineups=false){
  if(role==='staff')return metrics([['Completed matches',s.games.length],['Maps played',s.maps.reduce((a,m)=>a+m.count,0)],['Sweeps',s.sweeps],['Deciding maps',s.full]])+
  `<section class="card"><h2>Map usage</h2>${table(['Map','Times played','10–9 finishes','Close finish rate'],s.maps.map(m=>[e(m.name),m.count,m.close,meter(m.close,m.count-m.close)]))}</section>
  <section class="card"><h2>Result log</h2><p>Published matches, most recent first.</p>${table(['Date','Match','Score','Maps'],s.games.map(g=>[e(g.date),g.teams.map(e).join(' vs '),e(g.score),g.maps]))}</section>`
  const coach=role==='coach'
  return metrics([[coach?'Team matches':'Starts',s.starts],['Match record',count(s.wins,s.losses)],['Map record',count(s.mapWins,s.mapLosses)],['Map win rate',rate(s.mapWins,s.mapLosses)]])+
+ (withLineups?`<details class="card coach-lineups">
+   <summary><div><h2>Match lineups</h2><p>Choose two starters for each upcoming match and review past submissions.</p></div>
+   <span class="button compact"><span>${preview?'View':'Manage'} lineups</span><span>Close</span></span></summary>
+   <div class="lu-content"></div>
+ </details>`:'')+
  (coach?rosterPanel(s):'')+
  `<section class="card" id="map-card">${mapSection(s)}</section>`+
  (coach?`<section class="card"><h2>Starting pairs</h2>${s.pairs.length?lineup(s.pairs,false):empty('No starts together in this selection.')}</section>`:'')+
@@ -1101,10 +1367,17 @@ async function report(ticket){
  if(!national&&club)club.drivers=roster
  // A deliberately selected past season opens the corresponding roster.
  let history=!!selection&&(national||selection!==seasons[0].slug)
+ const withLineups=!national&&site!=='national'&&(!selection||selection===seasons[0]?.slug)
+ let panel
  function draw(){
    chosenDriver=''
    prevStats=coachView(s,roster,history,national)
-   host.innerHTML=header+statsCards(prevStats,who.role)
+   host.innerHTML=header+statsCards(prevStats,who.role,withLineups)
+   const slot=host.querySelector('.coach-lineups')
+   if(slot){
+     if(panel)slot.replaceWith(panel)
+     else{panel=slot;setupLineups(panel,who,ticket)}
+   }
    const toggle=host.querySelector('#roster-toggle')
    toggle.onclick=()=>{history=!history;draw();host.querySelector('#roster-toggle').focus({preventScroll:true})}
    const captain=host.querySelector('select[name="captain"]')
@@ -1137,7 +1410,9 @@ async function render(){
    if(page==='profile'){host.innerHTML=profile();picker(q('#request'))}
    if(page==='teams')host.innerHTML=viewer()
    if(page==='viewer'){
-     host.innerHTML=`<div class="between"><h2>Following</h2>${button('go','Choose teams','compact','teams')}</div><div id="feed"></div>`
+     host.innerHTML=teamShelf()+'<div id="feed"></div>'
+     if(followSave)await followSave
+     if(ticket!==generation)return
      await renderNews(host.querySelector('#feed'),'feed')
    }
    if(page==='newsroom')await renderNews(host,'newsroom')
@@ -1170,12 +1445,15 @@ function handleError(err){
 }
 async function start(){
  try{
-  const session=await ataAccess.session()
+  const session=await ataAccess.session({resume:true})
+  if(session.redirecting)return
   if(!session.signedIn){
    startPage()
+   if(session.cancelled)notice('Sign-in was not completed. Please try again.')
    try{
-    const {clubs:count}=await api('coverage')
-    q('#club-count').textContent=count+' teams'
+    const coverage=await api('coverage',{site})
+    const count=regionalFeed?(coverage.bySide?.[site]??16):coverage.clubs
+    if(q('#club-count'))q('#club-count').textContent=count+' teams'
    }catch{}
    return
   }
@@ -1257,16 +1535,6 @@ async function act(btn){
  if(action==='reset'){target=(preview||me).side||site;season='';return render()}
  if(action==='removePhoto')return update('remove-avatar',{},'Photo removed')
  if(action==='cancelRequest')return update('request',{cancel:true},'Request withdrawn')
- if(action==='favorite'){
-   if(preview){
-    const s=new Set(preview.favorites)
-    if(s.has(key))s.delete(key);else s.add(key)
-    preview.favorites=[...s]
-    return render()
-   }
-   const [side,team]=key.split(':')
-   return update('favorite',{side,team},me.favorites.includes(key)?'Team removed':'Team followed')
- }
  if(action==='end'){preview=null;page='super';target='';season='';chosenDriver='';return render()}
  if(action==='asUser')return launchPreview(a)
  if(action==='manage')return manage(a)
@@ -1286,7 +1554,7 @@ async function run(fn,btn){
  if(busy)return
  busy=true
  if(btn)btn.disabled=true
- try{await fn()}catch(err){handleError(err)}
+ try{if(followSave)await followSave;await fn()}catch(err){handleError(err)}
  finally{busy=false;if(btn)btn.disabled=false}
 }
 document.addEventListener('submit',ev=>{
@@ -1295,6 +1563,10 @@ document.addEventListener('submit',ev=>{
 })
 document.addEventListener('click',ev=>{
  const btn=ev.target.closest('button[data-action]')
+ if(btn?.dataset.action==='favorite'){
+   if(!busy)toggleFollow(btn)
+   return
+ }
  if(btn)run(()=>act(btn),btn)
 })
 document.addEventListener('change',ev=>{
