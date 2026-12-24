@@ -42,7 +42,7 @@
     const ac = staff.find(c => c !== hc);
     const staffGrade = k => ac ? .75 * grade(hc?.[k]) + .25 * grade(ac[k]) : grade(hc?.[k]);
     const prep = staffGrade('prep'), dev = staffGrade('dev'), lineups = staffGrade('lineups');
-    const staffEffect = .09 * (prep - 80) + .04 * (dev - 80) + .05 * (staffGrade('chem') - 80);
+    const staffEffect = .04 * (prep - 80) + .02 * (dev - 80) + .02 * (staffGrade('chem') - 80);
     const pressure = staffGrade('pressure');
     const duos = [];
     for (const [i, a] of roster.entries()) for (const b of roster.slice(i + 1)) {
@@ -50,16 +50,16 @@
       const chem = grade(link?.chem, 65);
       const avg = k => (grade(a[k]) + grade(b[k])) / 2;
       const consistency = avg('consistency');
-      const constant = .13 * avg('overall') + .12 * consistency + .17 * avg('form') +
-        .115 * (chem - 80) + staffEffect;
+      const constant = .04 * avg('overall') + .05 * consistency + .06 * avg('form') +
+        .05 * (chem - 80) + staffEffect;
       const pace = maps.map(m => {
         // Unclassified tracks use overall for any missing style component.
-        const fit = d => .7 * grade(d.skills?.[m.a], grade(d.overall)) + .3 * grade(d.skills?.[m.b], grade(d.overall));
-        return .29 * (fit(a) + fit(b)) + constant;
+        const fit = d => .85 * grade(d.skills?.[m.a], grade(d.overall)) + .15 * grade(d.skills?.[m.b], grade(d.overall));
+        return .425 * (fit(a) + fit(b)) + constant;
       });
       duos.push({ids:[a.id,b.id], chem, pace,
-        clutch:.15 * (avg('clutch') - 80) + .06 * (pressure - 80),
-        variation:2.1 + (100 - consistency) * .115,
+        clutch:.06 * (avg('clutch') - 80) + .03 * (pressure - 80),
+        variation:1 + (100 - consistency) * .05,
         captain:a.id === team.captain || b.id === team.captain});
     }
     return {id:team.id, conf:team.conf, name:team.name, duos, lineups, dev};
@@ -97,7 +97,7 @@
       const delta = pa.pace[j] - pb.pace[j] + day +
         (Math.max(x,y) === goal - 1 ? pa.clutch - pb.clutch : 0);
       // Race to ten. The score and the map winner come from the same point draws.
-      const p = 1 / (1 + Math.exp(-delta / 42));
+      const p = 1 / (1 + Math.exp(-delta / 14));
       let left = 0, right = 0;
       while (left < 10 && right < 10) { if (rand() < p) left++; else right++; }
       if (left > right) x++; else y++;
@@ -170,7 +170,7 @@
       regular = true; sample = run===0;
       for (const t of teams) {
         t.pts=0; t.diff=0; t.w=0; t.l=0; t.mf=0;
-        t.drift = jitter(rand) * 1.6;
+        t.drift = jitter(rand) * .8;
       }
       for (const {game,a,b,fixed,pa,pb} of fixtures) {
         const trace = sample ? {id:game.id,week:game.week,date:game.date} : null;
