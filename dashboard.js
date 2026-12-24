@@ -1116,7 +1116,11 @@ function shell(){
  const inOffice=hq&&!preview&&['staff','owner'].includes(active)
  const entries=[]
  if(inOffice){
-   if(active==='owner')entries.push(['super','Super admin'],['review','Review center'])
+   if(active==='owner'){
+     entries.push(['super','Super admin'])
+     if(ataAccess.app==='ata')entries.push(['simulator','Simulator'])
+     entries.push(['review','Review center'])
+   }
    entries.push(['submit',active==='owner'?'League management':'Staff desk'],['newsroom','Newsroom'],['history','History'])
    if(active==='staff')entries.push(['stats','Reports'])
  }else if(['driver','coach'].includes(active)&&(preview||who.side===site||site==='national'||hq)||preview&&active==='staff'){
@@ -1426,6 +1430,11 @@ async function render(){
      await Promise.all([renderOps(host.querySelector('#competition-review'),'review'),renderNews(host.querySelector('#news-review'),'review')])
    }
    if(page==='submit'||page==='history')await renderOps(host,page)
+   if(page==='simulator'&&me.role==='owner'&&!preview&&ataAccess.app==='ata'){
+     host.innerHTML='<p role="status">Loading the simulator…</p>'
+     const [sim,data]=await Promise.all([import('./simulator.js?v=27.1'),api('simulator')])
+     if(ticket===generation)await sim.openSimulator(host,data,office,ataTeamMark)
+   }
    if(page==='super'){
      host.innerHTML=adminPage()
      picker(q('#preview'))
