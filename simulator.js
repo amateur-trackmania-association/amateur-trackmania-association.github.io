@@ -1,6 +1,25 @@
 import './sim-engine.js'
-import './sim-tnc.js?v=27b'
+import './sim-tnc.js?v=27c'
 const style=document.createElement('style');style.textContent=".sxdraft{display:grid;gap:16px;grid-template-columns:minmax(0,1fr)}.sxdraft .sxteam{padding-top:15px}.sxdraft .sxteam label:first-of-type{color:#a12735}.sxdraft .sxgrid{margin:0}.sx,.sxpanel,.sxteam,.sxintro{display:grid;gap:18px;min-width:0;grid-template-columns:minmax(0,1fr)}\n.sx{overflow-wrap:anywhere;font-variant-numeric:tabular-nums}\n.sx .sxbar,.sxseg,.sxrun,.sxfields,.sxclub,.sxprob{display:flex;align-items:center;flex-wrap:wrap;gap:12px}\n.sx .sxbar,.sxprob{justify-content:space-between}\n.sx .sxpanel{background:white;padding:clamp(16px,3vw,28px);border:1px solid var(--line);border-radius:14px;box-shadow:0 3px 8px #0c192e06;scroll-margin:20px}\n.sx .sxseg{background:#e8edf4;width:max-content;max-width:100%;padding:4px;border-radius:10px;gap:3px}\n.sxseg button{background:transparent;border-color:transparent;min-height:36px;padding:7px 15px;color:#34455c;flex:auto}\n.sxseg button:hover{background:#ffffff80}\n.sxseg button[aria-pressed=true]{background:var(--dark);color:white}\n.sxmeta,.sx .sxinfo summary{font-size:14px;color:var(--muted)}\n.sx .sxfields,.sx .sxrun{align-items:end}\n.sx label{font-size:14px;flex:1 1 140px;grid-template-columns:minmax(0,1fr)}\n.sx input,.sx select{height:44px;margin:0}\n.sx select{appearance:none;padding-right:34px;background:white url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M3 6l5 5 5-5' fill='none' stroke='%23526279' stroke-width='2'/%3E%3C/svg%3E\") no-repeat right 12px center/15px;text-overflow:ellipsis}\n.sxfields label:has([data-field=fixture]){flex:4 1 300px}\n.sxduo,.sxgrid{display:grid;gap:16px;grid-template-columns:repeat(2,minmax(0,1fr))}\n.sxgrid{grid-template-columns:repeat(auto-fit,minmax(min(100%,230px),1fr));margin-top:15px}\n.sxteam{background:#f5f8fc;padding:18px;border-radius:10px;border-top:3px solid #345b87;align-content:start;gap:12px}\n.sxteam:nth-child(2){border-color:#c38b2e;background:#fcf9f2}\n.sxclub{font-weight:bold;flex-wrap:nowrap;gap:10px}\n.sxclub svg{flex:none;width:28px;height:28px}\n.sxteam svg,.sxscore svg{width:42px;height:42px}\n.sxteam h3{font-size:20px}\n.sx summary{font-weight:650;cursor:pointer;padding:6px 0}\n.sxmaps{border-block:1px solid var(--line);padding:10px 0}\n.sxrun button{min-height:44px}\n.sxrun .primary{flex:2 1 160px}\n.sxwarn,.sxerror{color:#96262d}\n.sxerror:empty,.sxout:empty{display:none}\n.sxscore{background:var(--dark);color:white;display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);gap:12px;align-items:center;text-align:center;border-radius:12px;padding:24px 8px}\n.sxscore>div:last-of-type{grid-column:3}\n.sxscore>b{grid-area:1/2;font-size:clamp(20px,3.7vw,42px);color:#ffe299}\n.sxscore .sxclub{justify-content:center;font-size:clamp(16px,2vw,22px)}\n.sxscore svg{background:white;padding:4px;border-radius:50%}\n.sxscore small{color:#d3deef;margin-top:8px}\n.sxprob{flex-wrap:nowrap;text-align:center;font-size:20px}\n.sxmeter{background:#d1a049;border-radius:4px;overflow:hidden;margin-top:-8px}\n.sxmeter i{display:block;height:9px;background:#345b87}\n.sxlist>div{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);gap:10px;align-items:center;padding:10px 0;border-bottom:1px solid var(--line)}\n.sxlist .sxclub{justify-self:end}\n.sxscroll{overflow:auto;max-width:100%}\n.sxscroll table{width:100%;white-space:nowrap}\n.sxscroll :is(td,th){text-align:right;padding:10px}\n.sxscroll :is(td,th):first-child{text-align:left}\n.sxscroll tr:nth-child(4) td{border-bottom:2px solid #c38b2e}\n.sxgame{border-top:1px solid var(--line);padding-top:8px}\n.sxgame .sxscore{margin:10px 0}\n@media(max-width:680px){.sxduo{grid-template-columns:1fr}.sxfields label:has([data-field=fixture]){order:3;flex-basis:100%}.sxscore .sxclub{flex-direction:column;gap:4px}.sx .sxteam{padding:12px}.sx .sxseg{width:100%}.sxseg button{padding:6px 10px}.sxlist .sxclub{font-size:14px;gap:5px}.sxlist .sxclub svg{width:20px}.sx .sxrun .primary{flex-basis:100%}.sx .sxrun label{flex-basis:100px}.sxscore small{font-size:13px}.sxscore{gap:4px}}";document.head.append(style)
+function springTeams(base,live){
+ const byId=new Map(base.teams.flatMap(t=>t.drivers.map(d=>[d.id,d])))
+ const pairs=base.teams.flatMap(t=>t.pairs)
+ const seen=new Set()
+ return base.teams.map(t=>{
+   const roster=live.teams.find(c=>c.id===t.id)
+   if(roster?.drivers?.length!==4)throw Error('Incomplete roster')
+   const drivers=roster.drivers.map(({id,handle})=>{
+     if(!id||seen.has(id))throw Error('Invalid roster')
+     seen.add(id)
+     const grade=byId.get(id)||{skills:Array(7).fill(80),overall:80,consistency:80,clutch:80,form:80,estimated:true}
+     return {...grade,id,handle:handle||grade.handle||id}
+   })
+   const links=drivers.flatMap(({id:a},i)=>drivers.slice(i+1).map(({id:b})=>
+     pairs.find(p=>p.a===a&&p.b===b||p.b===a&&p.a===b)||{a,b,chem:65}))
+   const captain=[roster.captain,t.captain].find(id=>drivers.some(d=>d.id===id))
+   return {...t,drivers,captain,pairs:links}
+ })
+}
 export async function openSimulator(host,{ratings,feed},office,mark){
  const esc=x=>String(x??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))
  const pct=n=>n>0&&n<.0005?'<0.1%':(100*n).toFixed(1)+'%'
@@ -63,6 +82,7 @@ export async function openSimulator(host,{ratings,feed},office,mark){
      try{
        const live=await office(reg,'state')
        if(id!==token||!host.isConnected)return
+       db.teams=springTeams(base,live)
        const fixtures=live.fixtures
        let matched=0
        for(const g of db.schedule){
@@ -79,7 +99,6 @@ export async function openSimulator(host,{ratings,feed},office,mark){
          }
        }
        db.live=matched===db.schedule.length
-       db.changed=live.teams.some(c=>c.drivers.some(d=>!team(c.id)?.drivers.some(t=>t.id===d.id)))
      }catch{if(!host.isConnected||id!==token)return;db.live=false}
    }
    if(!db.live)locks=false
@@ -105,7 +124,6 @@ export async function openSimulator(host,{ratings,feed},office,mark){
    <div class="sxbar">${nat?opts('year','Championship',ATATNC.years.map(y=>[y,`TNC ${y}`]),year):seg('mode',[['match','Single match'],['season','Full season']],mode)}
    <span class="sxmeta">${nat?'National championship':'Spring 2027'} · ${db.maps.length} maps</span></div>
    ${!db.live?'<p class="sxwarn">Live schedule incomplete. Using preseason rosters. Check each starting pair before simulating.</p>':''}
-   ${db.changed?'<p class="sxwarn">The live roster has changed. This model uses the preseason roster.</p>':''}
    ${match?`<div class="sxfields">${nat?'':opts('filter','Filter by team',[['','All teams'],...db.teams.map(t=>[t.id,t.name])],filter)}
    ${opts('fixture',nat?'Championship match':'Fixture',[['custom','Custom matchup'],...games().map(g=>[g.id,`${g.label||'Week '+g.week} · ${when(g.date)} · ${g.teams.map(name).join(' vs ')}${g.played?' · Replay':''}`])],manual?'custom':fixture.id)}
    ${opts('best','Format',(manual?[3,5,7,9,11]:[best]).map(x=>[x,'Best of '+x]),best)}</div>
@@ -119,7 +137,7 @@ export async function openSimulator(host,{ratings,feed},office,mark){
    <label>Seed<input data-field="seed" maxlength="40" value="${esc(seed)}" placeholder="Random"></label>${btn('seed','New seed')}
    ${btn('run',match?'Simulate match':'Simulate season','class="primary"'+(drafting()&&!complete()?' disabled':''))}</div>
    <div role="alert" class="sxerror"></div>
-   <details class="sxinfo"><summary>How the model works</summary><p>${nat?esc(db.estimated):'Spring 2027 master sheet snapshot. Later spreadsheet edits are not synced automatically.'} The model weighs map skills, form, consistency, chemistry and coaching. Clutch and coach pressure ratings matter on elimination maps. Each map goes to 10 points.</p><p>Auto picks the best pair for the chosen series. Season runs rotate pairs and draw new maps, then simulate the playoffs. Repeat a seed with the same settings to reproduce the sample. Change it for another draw.</p></details>
+   <details class="sxinfo"><summary>How the model works</summary><p>${nat?esc(db.estimated):'Spring 2027 uses league rosters with preseason grades. Unrated drivers start at 80 and new partnerships at 65.'} The model weighs map skills, form, consistency, chemistry and coaching. Clutch and coach pressure ratings matter on elimination maps. Each map goes to 10 points.</p><p>Auto picks the best pair for the chosen series. Season runs rotate pairs and draw new maps, then simulate the playoffs. Repeat a seed with the same settings to reproduce the sample. Change it for another draw.</p></details>
    </div>`
  }
 

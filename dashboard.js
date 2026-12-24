@@ -1432,7 +1432,7 @@ async function render(){
    if(page==='submit'||page==='history')await renderOps(host,page)
    if(page==='simulator'&&me.role==='owner'&&!preview&&ataAccess.app==='ata'){
      host.innerHTML='<p role="status">Loading the simulator…</p>'
-     const [sim,data]=await Promise.all([import('./simulator.js?v=27.2'),api('simulator')])
+     const [sim,data]=await Promise.all([import('./simulator.js?v=27.3'),api('simulator')])
      if(ticket===generation)await sim.openSimulator(host,data,office,ataTeamMark)
    }
    if(page==='super'){

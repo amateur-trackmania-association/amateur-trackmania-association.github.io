@@ -92,7 +92,7 @@
     })
     for(const a of finalists[0])for(const b of finalists[1])match('final',null,[a,b],finalists.some(f=>f.length>1))
     const unknown=Object.entries(missing).filter(([,n])=>n).map(([kind,n])=>n+' '+(n===1?({drivers:'driver',coaches:'coach',pairs:'pair'})[kind]:kind))
-    const estimated='TNC '+year+' rosters with Spring 2027 ratings. Map styles and times are estimates.'+(unknown.length?' Neutral estimates for '+unknown.join(', ')+'.':'')
+    const estimated='TNC '+year+' uses the Fall '+year+' rosters. Spring transfers take effect in February. Ratings come from Spring 2027. Map styles and times are estimates.'+(unknown.length?' Neutral estimates for '+unknown.join(', ')+'.':'')
     return {teams,maps,schedule,year,live,estimated,missing}
   }
   globalThis.ATATNC={url,years,build}
