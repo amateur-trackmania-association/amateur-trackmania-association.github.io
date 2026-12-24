@@ -42,7 +42,7 @@
     const ac = staff.find(c => c !== hc);
     const staffGrade = k => ac ? .75 * grade(hc?.[k]) + .25 * grade(ac[k]) : grade(hc?.[k]);
     const prep = staffGrade('prep'), dev = staffGrade('dev'), lineups = staffGrade('lineups');
-    const staffEffect = .04 * (prep - 80) + .02 * (dev - 80) + .02 * (staffGrade('chem') - 80);
+    const staffEffect = .03 * prep + .015 * dev + .015 * lineups + .01 * staffGrade('pressure');
     const pressure = staffGrade('pressure');
     const duos = [];
     for (const [i, a] of roster.entries()) for (const b of roster.slice(i + 1)) {
@@ -50,12 +50,12 @@
       const chem = grade(link?.chem, 65);
       const avg = k => (grade(a[k]) + grade(b[k])) / 2;
       const consistency = avg('consistency');
-      const constant = .04 * avg('overall') + .05 * consistency + .06 * avg('form') +
-        .05 * (chem - 80) + staffEffect;
+      const constant = .04 * avg('overall') + .02 * consistency + .02 * avg('form') +
+        .13 * chem + staffEffect;
       const pace = maps.map(m => {
         // Unclassified tracks use overall for any missing style component.
         const fit = d => .85 * grade(d.skills?.[m.a], grade(d.overall)) + .15 * grade(d.skills?.[m.b], grade(d.overall));
-        return .425 * (fit(a) + fit(b)) + constant;
+        return .36 * (fit(a) + fit(b)) + constant;
       });
       duos.push({ids:[a.id,b.id], chem, pace,
         clutch:.06 * (avg('clutch') - 80) + .03 * (pressure - 80),
