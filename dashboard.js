@@ -498,27 +498,27 @@ function coachNote(s,g,i) {
   const lineup=g.lineups[i],ids=coachPair(s,g,i)
   if(!lineup)return '<small class="op-unfiled">No coach lineup submitted</small>'
   if(!ids.length)return '<small class="op-outdated">Roster changed. Check the starters before submitting.</small>'
-  const label=['Coach lineup',lineup.by,asDate(lineup.updated)].filter(Boolean).join(' · ')
+  const label=['Starting lineup',lineup.by,asDate(lineup.updated)].filter(Boolean).join(' · ')
   return `<div class="op-coach-lineup">
     <small>${e(label)}</small>
     <div class="between"><b>${ids.map(id=>e(nameOf(s,id))).join(' + ')}</b>
       <button type="button" class="compact" data-cmd="lineup" data-key="${i}" aria-label="Use lineup for ${e(team(s,g.teams[i]).name)}">Use lineup</button>
     </div></div>`
 }
-function scoreFields(s,game,v) {
+function scoreFields(s,game,v,admin) {
   const current=v||game.draft||game.result||{drivers:game.teams.map((_,i)=>coachPair(s,game,i)),maps:[]}
   const target=(game.bestOf+1)/2
   const g={...game,names:game.teams.map(id=>team(s,id).name),maps:[...new Set([...(game.maps||s.maps),...current.maps.map(m=>m.name).filter(Boolean)])]}
   const lineups=g.teams.map((id,i)=>{
     const t=team(s,id),seats=new Set([...t.drivers.map(d=>d.id),...(g.result?.drivers[i]||[]),...current.drivers[i]])
-    return `<fieldset><legend>${e(t.name)}</legend>${coachNote(s,g,i)}${[...seats].map(key=>
-      `<label class="op-check"><input type="checkbox" name="pair${i}" value="${e(key)}" ${current.drivers[i].includes(key)?'checked':''}>${e(nameOf(s,key))}${key===t.captain?'<span class="badge">C</span>':''}</label>`).join('')}</fieldset>`
+    return `<fieldset><legend>${e(t.name)}</legend><div data-pair-note="${i}">${coachNote(s,g,i)}</div>${[...seats].map(key=>
+      `<label class="op-check"><input type="checkbox" name="pair${i}" value="${e(key)}" ${current.drivers[i].includes(key)?'checked':''}>${e(nameOf(s,key))}${key===t.captain?'<span class="badge">C</span>':''}</label>`).join('')}${admin&&game.canSetLineup?action('save-pair','Save '+t.name+' lineup',i):''}</fieldset>`
   }).join('')
   return {g,html:`<div class="between"><div><h3>${e(gameTitle(s,g))}</h3><p>${e(matchDate(g.date))} · Best of ${g.bestOf} · Two starters per team</p></div>
     <span class="badge">${g.draft?'Draft':g.result?'Published':'Scheduled'}</span></div>
     ${g.draft&&g.result?warn('The draft is private. The published score stays visible until you publish a change.'):''}
     <div class="op-pairs">${lineups}</div>
-    ${g.lineups?.some(Boolean)?'<small>Check who raced. To swap starters, uncheck one driver and select another. Changes here only affect the match result.</small>':''}
+    ${admin&&game.canSetLineup?'<small>Save each lineup separately to publish starters. Scores stay unchanged.</small>':g.lineups?.some(Boolean)?'<small>Check who raced. To swap starters, uncheck one driver and select another. Changes here only affect the match result.</small>':''}
     <div><h3>Map scores</h3><p>First to 10 per map. First to ${target} map wins takes the match.</p></div>
     <div><div class="op-map op-head"><span>Map</span><span>${e(g.names[0])}</span><span>${e(g.names[1])}</span></div>
     <div data-maps>${Array.from({length:current.maps.length||target},(_,i)=>mapRow(g,i,current.maps[i])).join('')}</div>
@@ -537,6 +537,8 @@ function refreshScore(form,g) {
   const data=readScore(form,g)
   for(const [i,list] of data.drivers.entries()){
     for(const el of form.querySelectorAll(`[name="pair${i}"]`))el.disabled=list.length===2&&!el.checked
+    const button=form.querySelector(`[data-cmd="save-pair"][data-key="${i}"]`)
+    if(button)button.disabled=list.length!==2||!!g.lineups?.[i]?.starters.every(id=>list.includes(id))
     const restore=form.querySelector(`[data-cmd="lineup"][data-key="${i}"]`)
     if(restore){
       restore.disabled=list.length===2&&g.lineups[i].starters.every(id=>list.includes(id))
@@ -641,7 +643,7 @@ globalThis.renderOps=async function renderOps(host,mode) {
       controls=match.html
       if(match.g){
         const saved=editing&&String(value.fixture)===String(match.g.id)?value:null
-        const result=scoreFields(s,match.g,saved)
+        const result=scoreFields(s,match.g,saved,owner&&!editing)
         game=result.g
         filter.fixture=game.id
         body=result.html
@@ -779,6 +781,19 @@ globalThis.renderOps=async function renderOps(host,mode) {
   }
   async function click(btn){
     const {cmd,key}=btn.dataset
+    if(cmd==='save-pair'){
+      const i=Number(key),form=q('form'),target=game
+      const starters=readScore(form,target).drivers[i]
+      const state=await office('national','admin-lineup',{fixture:target.id,rev:states.national.rev,slot:i,team:target.teams[i],version:target.lineups[i]?.version||0,starters})
+      remember('national',state)
+      if(game!==target)return
+      const fresh=state.fixtures.find(f=>f.id===target.id)
+      target.lineups[i]=fresh.lineups[i]
+      form.querySelector(`[data-pair-note="${i}"]`).innerHTML=coachNote(state,target,i)
+      refreshScore(form,target)
+      notice(target.names[i]+' lineup saved')
+      return
+    }
     if(cmd==='lineup'){
       const i=Number(key),ids=coachPair(states[side],game,i)
       if(ids.length!==2)return
